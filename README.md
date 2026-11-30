@@ -66,6 +66,14 @@ Key holen: <https://aistudio.google.com/apikey>. ⚙️ Projekteinstellungen →
 
 GitHub → **Actions** → „Deploy to Apps Script“ → **Run workflow**.
 
+> Sicherheit (empfohlen): `CLASPRC_JSON` gibt weitreichenden Zugriff auf dein Google-Konto.
+> - Settings → **Environments** → `apps-script` (legt der erste Deploy an) → **Deployment branches**: nur `main`.
+>   Optional **Required reviewers**: Dann wartet jeder Deploy auf deine Freigabe.
+> - Die drei Secrets als **Environment secrets** in `apps-script` anlegen und die Repository-Secrets löschen.
+>   So kommt nur dieser Job (und nur von `main`) an die Zugangsdaten.
+> - Am besten einen eigenen clasp-Login nur für dieses Projekt verwenden statt derselben Datei wie bei FlexSnap,
+>   damit ein Leck in einem Repo nicht beide Projekte betrifft.
+
 **4. Einrichten**
 Im Editor die Funktion `einrichten` ausführen. Sie legt `00 Posteingang`, das Protokoll-Sheet und den
 Schlüssel an und fragt die Berechtigungen ab.
