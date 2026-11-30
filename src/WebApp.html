@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <title>InboxSorter</title>
+  <style>
+    :root {
+      --accent: #5b6cff; --accent-2: #8a5bff; --accent-soft: rgba(91,108,255,.12); --ring: rgba(91,108,255,.28);
+      --bg: #f2f3f8; --bg-grad-1: rgba(91,108,255,.16); --bg-grad-2: rgba(138,91,255,.12);
+      --surface: rgba(255,255,255,.82); --surface-2: rgba(118,118,128,.08);
+      --text: #0f1222; --muted: #6b7085; --hair: rgba(60,60,67,.14);
+      --ok: #1f9d55; --ok-soft: rgba(31,157,85,.12); --warn: #c27c00; --warn-soft: rgba(255,170,0,.14);
+      --danger: #e5484d; --danger-soft: rgba(229,72,77,.12);
+      --r-xl: 26px; --r-lg: 18px; --r-md: 14px;
+      --shadow: 0 1px 1px rgba(15,18,34,.03), 0 12px 32px -12px rgba(15,18,34,.18);
+      --top: env(safe-area-inset-top, 0px); --bottom: env(safe-area-inset-bottom, 0px);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #07091a; --bg-grad-1: rgba(91,108,255,.28); --bg-grad-2: rgba(138,91,255,.2);
+        --surface: rgba(28,30,48,.72); --surface-2: rgba(120,120,140,.16);
+        --text: #f3f4fb; --muted: #9a9fb8; --hair: rgba(255,255,255,.09);
+        --accent-soft: rgba(110,125,255,.2); --ok-soft: rgba(48,200,110,.16); --warn-soft: rgba(255,180,40,.16);
+        --danger-soft: rgba(255,90,95,.16); --ok: #3ccf7a; --warn: #f5b437; --danger: #ff6b70;
+        --shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 18px 40px -18px rgba(0,0,0,.7);
+      }
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html { height: 100%; background: var(--bg); }
+    body {
+      margin: 0; min-height: 100dvh; color: var(--text); font-size: 16px; line-height: 1.4;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%;
+      background: var(--bg);
+      padding: calc(var(--top) + 14px) 0 calc(var(--bottom) + 104px);
+    }
+    body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+      background: radial-gradient(90% 50% at 0% 0%, var(--bg-grad-1), transparent 70%),
+                  radial-gradient(80% 45% at 100% 8%, var(--bg-grad-2), transparent 70%); }
+    .wrap { width: 100%; max-width: 640px; margin: 0 auto; padding: 0 16px; }
+
+    /* Kopf im iOS-Large-Title-Stil */
+    header { padding: 10px 4px 18px; display: flex; align-items: flex-end; gap: 10px; }
+    header .titles { flex: 1; min-width: 0; }
+    .eyebrow { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .2px; }
+    h1 { margin: 2px 0 0; font-size: 34px; line-height: 1.1; font-weight: 800; letter-spacing: -.8px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif; }
+    .icon-btn { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
+      background: var(--surface); color: var(--accent); box-shadow: var(--shadow); text-decoration: none; border: 1px solid var(--hair);
+      -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+    .icon-btn svg { width: 20px; height: 20px; }
+
+    .glass { background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow); border: 1px solid var(--hair);
+      -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px); }
+    .notice { display: none; margin-bottom: 14px; padding: 12px 14px; border-radius: var(--r-lg);
+      background: var(--warn-soft); color: var(--warn); font-size: 14px; font-weight: 600; }
+
+    /* Upload */
+    .upload { padding: 20px 18px 18px; text-align: center; transition: transform .15s, box-shadow .15s; }
+    .upload.drag { box-shadow: 0 0 0 3px var(--ring), var(--shadow); transform: scale(1.01); }
+    .orb { width: 64px; height: 64px; margin: 2px auto 12px; border-radius: 22px; display: grid; place-items: center; color: #fff;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 12px 24px -10px var(--accent); }
+    .orb svg { width: 30px; height: 30px; }
+    .upload h2 { margin: 0; font-size: 20px; font-weight: 750; letter-spacing: -.3px; }
+    .upload p { margin: 4px 0 16px; font-size: 14px; color: var(--muted); }
+    .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .btn { appearance: none; -webkit-appearance: none; border: 0; font: inherit; font-weight: 650; font-size: 16px; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; padding: 0 18px;
+      border-radius: 999px; white-space: nowrap; text-decoration: none; transition: transform .08s, opacity .15s; }
+    .btn:active { transform: scale(.97); }
+    .btn svg { width: 19px; height: 19px; flex-shrink: 0; }
+    .btn-primary { color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 10px 22px -10px var(--accent); }
+    .btn-tonal { color: var(--accent); background: var(--accent-soft); }
+    .btn-plain { color: var(--accent); background: transparent; min-height: 36px; padding: 0 8px; font-size: 15px; }
+    .btn:disabled { opacity: .45; cursor: default; box-shadow: none; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+    .section-title { display: flex; align-items: center; justify-content: space-between; margin: 26px 6px 10px; }
+    .section-title h3 { margin: 0; font-size: 20px; font-weight: 750; letter-spacing: -.3px; }
+    .count { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+      font-size: 13px; font-weight: 700; display: inline-grid; place-items: center; margin-left: 8px; vertical-align: 2px; }
+
+    /* Datei-Karten */
+    .item { padding: 14px; margin-top: 12px; animation: pop .25s ease-out; }
+    @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.985); } to { opacity: 1; transform: none; } }
+    .item-top { display: flex; align-items: center; gap: 12px; }
+    .ftype { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; flex-shrink: 0;
+      font-size: 11px; font-weight: 800; letter-spacing: .3px; color: #fff; background: #8e93a8; }
+    .ftype.pdf { background: linear-gradient(135deg, #ff5f6d, #e5484d); }
+    .ftype.img { background: linear-gradient(135deg, #2dd4bf, #0ea5a4); }
+    .ftype.doc { background: linear-gradient(135deg, #60a5fa, #3b82f6); }
+    .item-meta { flex: 1; min-width: 0; }
+    .item-orig { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 13px; font-weight: 600; color: var(--muted); }
+    .chip.ok { color: var(--ok); } .chip.err { color: var(--danger); } .chip.warn { color: var(--warn); } .chip.info { color: var(--accent); }
+    .spin { width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .shimmer { display: none; height: 6px; border-radius: 99px; margin-top: 12px;
+      background: linear-gradient(90deg, var(--surface-2) 0%, var(--accent-soft) 50%, var(--surface-2) 100%);
+      background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+    .item.busy .shimmer { display: block; }
+    @keyframes shimmer { to { background-position: -200% 0; } }
+
+    .form { display: none; margin-top: 14px; }
+    .item.ready .form { display: block; }
+    .field { background: var(--surface-2); border-radius: var(--r-md); padding: 8px 12px 6px; margin-bottom: 8px; position: relative; }
+    .field label { display: block; font-size: 12px; font-weight: 650; color: var(--muted); }
+    .field textarea, .field select { width: 100%; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 16px;
+      padding: 4px 24px 6px 0; outline: none; -webkit-appearance: none; appearance: none; border-radius: 0; }
+    .field textarea { padding-right: 0; resize: none; overflow: hidden; line-height: 1.35; display: block; }
+    .field:focus-within { box-shadow: 0 0 0 3px var(--ring); }
+    .field.select::after { content: ""; position: absolute; right: 16px; top: 50%; width: 8px; height: 8px;
+      border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); pointer-events: none; }
+    .meter { display: flex; align-items: center; gap: 10px; margin: 10px 2px 2px; font-size: 13px; font-weight: 650; color: var(--muted); }
+    .meter .bar { flex: 1; height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+    .meter .bar i { display: block; height: 100%; border-radius: 99px; background: var(--ok); width: 0; transition: width .5s ease; }
+    .meter.low .bar i { background: var(--warn); }
+    .why { margin: 6px 2px 0; font-size: 14px; color: var(--muted); }
+    .why .warn { color: var(--warn); font-weight: 650; }
+    .actions { display: grid; grid-template-columns: 1fr 50px 50px; gap: 8px; margin-top: 14px; }
+    .actions .btn-tonal { padding: 0; }
+    .result { display: none; margin-top: 10px; padding: 10px 12px; border-radius: var(--r-md); background: var(--ok-soft); font-size: 14px; }
+    .item.done .result { display: block; }
+    .result a { color: var(--text); font-weight: 650; text-decoration: none; word-break: break-word; }
+    .result .path { display: block; margin-top: 2px; color: var(--ok); font-size: 13px; }
+    .item.error { box-shadow: 0 0 0 1.5px var(--danger), var(--shadow); }
+    .retry { display: none; }
+
+    /* Liste „Im Posteingang“ */
+    .list { overflow: hidden; }
+    .row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 0; width: 100%; background: transparent;
+      color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .row + .row { border-top: 1px solid var(--hair); }
+    .row:active { background: var(--surface-2); }
+    .row .ftype { width: 34px; height: 34px; border-radius: 10px; font-size: 9.5px; }
+    .row span { flex: 1; min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row .go { color: var(--accent); font-size: 14px; font-weight: 650; }
+    .row.all span { text-align: center; color: var(--accent); font-weight: 650; }
+    .empty { padding: 18px 14px; font-size: 15px; color: var(--muted); text-align: center; }
+
+    /* Schwebende Leiste unten */
+    .dock { position: fixed; left: 0; right: 0; bottom: 0; padding: 18px 0 calc(var(--bottom) + 12px); z-index: 10;
+      background: linear-gradient(to top, var(--bg) 45%, transparent); pointer-events: none; }
+    .dock .wrap { pointer-events: auto; }
+    .dock .btn { width: 100%; min-height: 56px; font-size: 17px; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div class="titles">
+        <div class="eyebrow" id="today">Posteingang</div>
+        <h1>InboxSorter</h1>
+      </div>
+      <a class="icon-btn" id="logLink" href="#" target="_blank" title="Protokoll">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>
+      </a>
+      <a class="icon-btn" id="inboxLink" href="#" target="_blank" title="Posteingang in Drive">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      </a>
+    </header>
+
+    <div class="notice" id="keyNotice">Der Gemini-API-Key fehlt. Trage ihn im Apps-Script-Editor unter ⚙️ Projekteinstellungen → Skripteigenschaften als GEMINI_API_KEY ein.</div>
+
+    <section class="glass upload" id="drop">
+      <div class="orb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m6 10 6-6 6 6"/><path d="M4 20h16"/></svg></div>
+      <h2>Dokumente hinzufügen</h2>
+      <p>Gemini schlägt Namen und Ordner vor, du bestätigst.</p>
+      <div class="seg">
+        <label class="btn btn-primary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+          Dateien
+          <input type="file" id="fileInput" class="sr-only" multiple>
+        </label>
+        <label class="btn btn-tonal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          Kamera
+          <input type="file" id="cameraInput" class="sr-only" accept="image/*" capture="environment">
+        </label>
+      </div>
+    </section>
+
+    <div id="items"></div>
+
+    <div class="section-title">
+      <h3>Im Posteingang<span class="count" id="offenCount">0</span></h3>
+      <button class="btn btn-plain" id="reloadBtn">Aktualisieren</button>
+    </div>
+    <section class="glass list" id="offen"><div class="empty">Lädt …</div></section>
+  </main>
+
+  <div class="dock">
+    <div class="wrap">
+      <button class="btn btn-primary" id="allBtn" disabled>Alle übernehmen</button>
+    </div>
+  </div>
+
+<script>window.IS_START = <?!= start ?>;</script>
+<script>
+  var CFG = null;
+  var items = {};          // id → { el, state, vorschlag, info }
+  var queue = [], running = 0, MAX_PARALLEL = 2;
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  var START = window.IS_START || {};
+  var AKTION = { getAppConfig: "config", uploadDatei: "upload", analysiereDatei: "analysieren", uebernehmeDatei: "uebernehmen" };
+  // Jeder Aufruf geht über api() und trägt den Schlüssel aus dem Home-Bildschirm-Link mit.
+  function run(fn, arg) {
+    return new Promise(function (resolve, reject) {
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) { reject(e && e.message ? e : new Error(String(e))); })
+        .api(START.k || "", AKTION[fn], arg === undefined ? [] : [arg]);
+    });
+  }
+  function ftype(name, mime) {
+    var ext = (/\.([a-z0-9]{2,5})$/i.exec(name || "") || [])[1] || "";
+    mime = mime || "";
+    if (/^pdf$/i.test(ext) || /pdf/.test(mime)) return { cls: "pdf", label: "PDF" };
+    if (/^(jpe?g|png|heic|heif|webp|gif)$/i.test(ext) || /^image\//.test(mime)) return { cls: "img", label: "BILD" };
+    if (/google-apps|word|document|sheet|presentation/.test(mime) || /^(docx?|xlsx?|pptx?|odt)$/i.test(ext)) return { cls: "doc", label: "DOK" };
+    return { cls: "", label: (ext || "DATEI").toUpperCase().slice(0, 4) };
+  }
+
+  $("today").textContent = new Date().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
+
+  // ---------- Start ----------
+  function laden() {
+    run("getAppConfig").then(function (cfg) {
+      CFG = cfg;
+      $("keyNotice").style.display = cfg.keyFehlt ? "block" : "none";
+      $("inboxLink").href = cfg.posteingangUrl;
+      $("logLink").href = cfg.protokollUrl;
+      zeigeOffen();
+    }).catch(function (e) { $("offen").innerHTML = '<div class="empty">Fehler: ' + esc(e.message) + '</div>'; });
+  }
+
+  function zeigeOffen() {
+    var list = CFG.offen.filter(function (f) { return !items[f.id]; });
+    $("offenCount").textContent = list.length;
+    if (!list.length) { $("offen").innerHTML = '<div class="empty">Alles erledigt, der Posteingang ist leer.</div>'; return; }
+    $("offen").innerHTML = list.map(function (f) {
+      var t = ftype(f.name, f.mimeType);
+      return '<button class="row" data-id="' + esc(f.id) + '"><div class="ftype ' + t.cls + '">' + esc(t.label) + '</div>' +
+        '<span>' + esc(f.name) + '</span><b class="go">Analysieren</b></button>';
+    }).join("") + (list.length > 1 ? '<button class="row all" id="allOffen"><span>Alle ' + list.length + ' analysieren</span></button>' : "");
+    Array.prototype.forEach.call($("offen").querySelectorAll(".row[data-id]"), function (b) {
+      b.onclick = function () { var f = CFG.offen.filter(function (x) { return x.id === b.dataset.id; })[0]; neuesItem(f); };
+    });
+    if ($("allOffen")) $("allOffen").onclick = function () { list.forEach(neuesItem); };
+  }
+
+  // ---------- Upload ----------
+  function dateienGewaehlt(files) {
+    Array.prototype.forEach.call(files, function (file) {
+      var tmpId = "tmp_" + Math.random().toString(36).slice(2);
+      var it = itemAnlegen(tmpId, file.name, file.type);
+      if (file.size > 25 * 1024 * 1024) return fehler(it, "Datei größer als 25 MB.");
+      setClass(it, "busy");
+      status(it, "info", "Lädt hoch …", true);
+      var reader = new FileReader();
+      reader.onload = function () {
+        var data = String(reader.result).split(",")[1];
+        run("uploadDatei", { name: file.name, mimeType: file.type, data: data }).then(function (info) {
+          delete items[tmpId]; it.id = info.id; it.info = info; items[info.id] = it;
+          einreihen(it);
+        }).catch(function (e) { fehler(it, e.message); });
+      };
+      reader.onerror = function () { fehler(it, "Datei konnte nicht gelesen werden."); };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function neuesItem(info) {
+    if (items[info.id]) return;
+    var it = itemAnlegen(info.id, info.name, info.mimeType);
+    it.info = info;
+    einreihen(it);
+    zeigeOffen();
+  }
+
+  // ---------- Karten ----------
+  function itemAnlegen(id, name, mime) {
+    var t = ftype(name, mime);
+    var el = document.createElement("div");
+    el.className = "glass item";
+    el.innerHTML =
+      '<div class="item-top"><div class="ftype ' + t.cls + '">' + esc(t.label) + '</div>' +
+        '<div class="item-meta"><div class="item-orig">' + esc(name) + '</div><div class="chip"></div></div>' +
+        '<button class="btn btn-plain retry">Erneut</button></div>' +
+      '<div class="shimmer"></div>' +
+      '<div class="form">' +
+        '<div class="field"><label>Neuer Name</label><textarea class="name" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></div>' +
+        '<div class="field select"><label>Zielordner</label><select class="ziel"></select></div>' +
+        '<div class="meter"><div class="bar"><i></i></div><span class="pct"></span></div>' +
+        '<div class="why"></div>' +
+        '<div class="actions">' +
+          '<button class="btn btn-primary take">Übernehmen</button>' +
+          '<button class="btn btn-tonal again" title="Neu analysieren"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>' +
+          '<a class="btn btn-tonal open" target="_blank" title="Datei öffnen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg></a>' +
+        '</div>' +
+      '</div>' +
+      '<div class="result"></div>';
+    $("items").insertBefore(el, $("items").firstChild);
+    var it = { id: id, el: el, state: "new" };
+    items[id] = it;
+    el.querySelector(".take").onclick = function () { uebernehmen(it); };
+    el.querySelector(".again").onclick = function () { einreihen(it); };
+    el.querySelector(".retry").onclick = function () { einreihen(it); };
+    return it;
+  }
+
+  function autoGrow(el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; }
+  function setClass(it, extra) { it.el.className = "glass item" + (extra ? " " + extra : ""); }
+  function status(it, art, text, spinning) {
+    var c = it.el.querySelector(".chip");
+    c.className = "chip " + (art || "");
+    c.innerHTML = (spinning ? '<span class="spin"></span>' : "") + esc(text);
+  }
+  function fehler(it, msg) {
+    it.state = "error"; setClass(it, "error"); status(it, "err", msg);
+    it.el.querySelector(".retry").style.display = it.info ? "inline-flex" : "none";
+    leiste();
+  }
+
+  function einreihen(it) {
+    it.state = "queued"; setClass(it, "busy");
+    it.el.querySelector(".retry").style.display = "none";
+    status(it, "info", "Wartet …", true);
+    queue.push(it); weiter(); leiste();
+  }
+  function weiter() {
+    while (running < MAX_PARALLEL && queue.length) {
+      var it = queue.shift(); running++;
+      analysieren(it).then(function () { running--; weiter(); });
+    }
+  }
+  function analysieren(it) {
+    status(it, "info", "Gemini liest …", true);
+    return run("analysiereDatei", it.id).then(function (v) {
+      it.vorschlag = v; it.state = "ready"; setClass(it, "ready");
+      it.el.querySelector(".ziel").innerHTML = zielOptionen(v.ziel);
+      var nameEl = it.el.querySelector(".name");
+      nameEl.value = v.dateiname; autoGrow(nameEl);
+      nameEl.oninput = function () { autoGrow(nameEl); };
+      nameEl.onkeydown = function (e) { if (e.key === "Enter") e.preventDefault(); };
+      it.el.querySelector(".open").href = it.info.url;
+      var k = Math.round((v.konfidenz || 0) * 100);
+      var m = it.el.querySelector(".meter");
+      m.className = "meter" + (k < 60 ? " low" : "");
+      m.querySelector(".pct").textContent = k + " % sicher";
+      setTimeout(function () { m.querySelector("i").style.width = Math.max(4, k) + "%"; }, 30);
+      it.el.querySelector(".why").innerHTML = (v.hinweis ? '<span class="warn">' + esc(v.hinweis) + '.</span> ' : "") + esc(v.begruendung);
+      var pruefen = v.ziel === CFG.zuPruefen;
+      status(it, pruefen ? "warn" : "ok", pruefen ? "Bitte prüfen" : "Vorschlag bereit");
+      leiste();
+    }).catch(function (e) { fehler(it, e.message); });
+  }
+
+  function zielOptionen(aktiv) {
+    var gruppen = {}, reihenfolge = [];
+    CFG.ziele.forEach(function (z) {
+      var teile = z.split("/"), g = teile[0];
+      if (!gruppen[g]) { gruppen[g] = []; reihenfolge.push(g); }
+      gruppen[g].push({ wert: z, text: teile[1] || teile[0] });
+    });
+    return reihenfolge.map(function (g) {
+      var opts = gruppen[g].map(function (o) {
+        return '<option value="' + esc(o.wert) + '"' + (o.wert === aktiv ? " selected" : "") + '>' + esc(o.text) + '</option>';
+      }).join("");
+      return gruppen[g].length === 1 && gruppen[g][0].text === g ? opts : '<optgroup label="' + esc(g) + '">' + opts + '</optgroup>';
+    }).join("");
+  }
+
+  function uebernehmen(it) {
+    if (it.state !== "ready") return Promise.resolve();
+    it.state = "saving"; setClass(it, "ready busy");
+    var btn = it.el.querySelector(".take"); btn.disabled = true;
+    status(it, "info", "Wird einsortiert …", true);
+    return run("uebernehmeDatei", {
+      id: it.id, dateiname: it.el.querySelector(".name").value, ziel: it.el.querySelector(".ziel").value,
+      konfidenz: it.vorschlag.konfidenz, begruendung: it.vorschlag.begruendung
+    }).then(function (r) {
+      it.state = "done"; setClass(it, "done");
+      status(it, "ok", "Einsortiert ✓");
+      it.el.querySelector(".result").innerHTML = '<a href="' + esc(r.url) + '" target="_blank">' + esc(r.name) + '</a>' +
+        '<a class="path" href="' + esc(r.ordnerUrl) + '" target="_blank">' + esc(r.ziel.replace("/", " › ")) + '</a>';
+      leiste();
+    }).catch(function (e) {
+      it.state = "ready"; setClass(it, "ready"); btn.disabled = false;
+      status(it, "err", e.message); leiste();
+    });
+  }
+
+  function leiste() {
+    var bereit = Object.keys(items).filter(function (k) { return items[k].state === "ready"; });
+    $("allBtn").disabled = !bereit.length;
+    $("allBtn").textContent = bereit.length ? "Alle übernehmen (" + bereit.length + ")" : "Alle übernehmen";
+  }
+  $("allBtn").onclick = function () {
+    var bereit = Object.keys(items).map(function (k) { return items[k]; }).filter(function (it) { return it.state === "ready"; });
+    bereit.reduce(function (p, it) { return p.then(function () { return uebernehmen(it); }); }, Promise.resolve());
+  };
+
+  // ---------- Eingaben ----------
+  $("fileInput").onchange = function (e) { dateienGewaehlt(e.target.files); e.target.value = ""; };
+  $("cameraInput").onchange = function (e) { dateienGewaehlt(e.target.files); e.target.value = ""; };
+  $("reloadBtn").onclick = laden;
+  var drop = $("drop");
+  ["dragenter", "dragover"].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add("drag"); }); });
+  ["dragleave", "drop"].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove("drag"); }); });
+  drop.addEventListener("drop", function (e) { if (e.dataTransfer && e.dataTransfer.files.length) dateienGewaehlt(e.dataTransfer.files); });
+
+  laden();
+</script>
+</body>
+</html>
