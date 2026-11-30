@@ -19,6 +19,9 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Eigene Umgebung: Die Secrets (v. a. CLASPRC_JSON) können dorthin verschoben und mit Schutzregeln
+    # versehen werden (nur Branch main, optional Freigabe vor jedem Deploy). Siehe README.
+    environment: apps-script
     env:
       CLASP_VERSION: "2.4.2"
     steps:

@@ -70,7 +70,7 @@ function konfig_() {
     try { eigen = JSON.parse(roh); } catch (e) { throw new Error("Skripteigenschaft KONFIG ist kein gültiges JSON: " + e.message); }
     ["hauptordner", "zuPruefen", "ziele", "beispiele", "absenderBeispiele"].forEach(function (f) { if (eigen[f]) k[f] = eigen[f]; });
   }
-  if (!(k.zuPruefen in k.ziele)) k.ziele[k.zuPruefen] = "wenn du unsicher bist oder nichts passt";
+  if (!Object.prototype.hasOwnProperty.call(k.ziele, k.zuPruefen)) k.ziele[k.zuPruefen] = "wenn du unsicher bist oder nichts passt";
   KONFIG_CACHE_ = k;
   return k;
 }
@@ -90,7 +90,11 @@ function doGet(e) {
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   }
   var t = HtmlService.createTemplateFromFile("WebApp");
-  t.start = JSON.stringify({ k: p.k ? String(p.k) : "" });
+  // Nur ein Schlüssel im echten Format wird an die Seite weitergereicht. Wichtig, weil der Besitzer auch
+  // ohne gültigen Schlüssel hineinkommt: Sonst könnte ein präparierter Link (?k=</script><script>…)
+  // Skript in die Seite einschleusen. „<“ wird zusätzlich escaped, damit kein </script> entstehen kann.
+  var k = (typeof p.k === "string" && /^[A-Za-z0-9]{20,128}$/.test(p.k)) ? p.k : "";
+  t.start = JSON.stringify({ k: k }).replace(/</g, "\\u003c");
   return t.evaluate()
     .setTitle("InboxSorter")
     .addMetaTag("viewport", "width=device-width, initial-scale=1, viewport-fit=cover")
@@ -226,11 +230,19 @@ function appConfig_() {
 
 /** Lädt eine Datei in „00 Posteingang“. p = { name, mimeType, data (Base64) } */
 function uploadDatei_(p) {
-  if (!p || !p.data) throw new Error("Keine Datei empfangen.");
+  if (!p || typeof p.data !== "string" || !p.data) throw new Error("Keine Datei empfangen.");
+  // Größe schon vor dem Dekodieren prüfen (Base64 ≈ 4/3 der Bytes), damit riesige Eingaben gar nicht erst dekodiert werden.
+  if (p.data.length > Math.ceil(MAX_UPLOAD_MB * 1024 * 1024 * 4 / 3) + 4) throw new Error("Datei größer als " + MAX_UPLOAD_MB + " MB.");
   var bytes = Utilities.base64Decode(p.data);
   if (bytes.length > MAX_UPLOAD_MB * 1024 * 1024) throw new Error("Datei größer als " + MAX_UPLOAD_MB + " MB.");
-  var name = String(p.name || "Upload").replace(/[\/\\]/g, " ").slice(0, 150);
-  var blob = Utilities.newBlob(bytes, p.mimeType || "application/octet-stream", name);
+  var name = String(p.name || "Upload").replace(/[\/\\\u0000-\u001f]/g, " ").trim().slice(0, 150) || "Upload";
+  // Den Dateityp meldet der Browser. Nur ein formal gültiger, einfacher MIME-Typ wird übernommen;
+  // Google-eigene Typen (application/vnd.google-apps.*) lassen sich so nicht vortäuschen.
+  var mime = String(p.mimeType || "").toLowerCase();
+  if (!/^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,127}$/.test(mime) || mime.indexOf("application/vnd.google-apps.") === 0) {
+    mime = "application/octet-stream";
+  }
+  var blob = Utilities.newBlob(bytes, mime, name);
   return dateiInfo_(getPosteingang_().createFile(blob));
 }
 
@@ -239,7 +251,7 @@ function analysiereDatei_(fileId) {
   var file = posteingangDatei_(fileId);
   var e = analysiere_(file);
   var K = konfig_(), ziel = e.zielordner, hinweis = "";
-  if (!(ziel in K.ziele)) { hinweis = "Unbekanntes Ziel „" + ziel + "“"; ziel = K.zuPruefen; }
+  if (!hatZiel_(ziel)) { hinweis = "Unbekanntes Ziel „" + ziel + "“"; ziel = K.zuPruefen; }
   else if (!(e.konfidenz >= MIN_KONFIDENZ) && ziel !== K.zuPruefen) {
     hinweis = "Unsicher – Gemini hätte „" + ziel + "“ gewählt";
     ziel = K.zuPruefen;
@@ -254,7 +266,7 @@ function analysiereDatei_(fileId) {
 /** Benennt um und verschiebt. p = { id, dateiname, ziel, konfidenz?, begruendung? } */
 function uebernehmeDatei_(p) {
   var file = posteingangDatei_(p && p.id);
-  if (!(p.ziel in konfig_().ziele)) throw new Error("Ungültiger Zielordner.");
+  if (!hatZiel_(p.ziel)) throw new Error("Ungültiger Zielordner.");
   var alt = file.getName();
   var ordner = getZielordner_(p.ziel);
   var neu = eindeutigerName_(ordner, baueDateiname_(p.dateiname, alt, file.getMimeType()), file.getId());
@@ -344,14 +356,31 @@ function gemini_(parts) {
     headers: { "x-goog-api-key": key }, payload: JSON.stringify(body)
   });
   var code = res.getResponseCode();
-  if (code !== 200) throw new Error("Gemini HTTP " + code + ": " + res.getContentText().slice(0, 300));
-  var data = JSON.parse(res.getContentText());
-  var text = data.candidates && data.candidates[0] && data.candidates[0].content &&
-             data.candidates[0].content.parts && data.candidates[0].content.parts[0].text;
-  if (!text) throw new Error("Gemini lieferte keine Antwort (" + JSON.stringify(data).slice(0, 200) + ")");
-  var e = JSON.parse(text);
-  e.konfidenz = Math.round(Number(e.konfidenz) * 100) / 100;
-  return e;
+  // Details nur ins Ausführungsprotokoll (Apps Script → Ausführungen), zur Oberfläche nur eine kurze Meldung.
+  if (code !== 200) {
+    console.error("Gemini HTTP " + code + ": " + res.getContentText().slice(0, 1000));
+    throw new Error(code === 429 ? "Gemini ist gerade ausgelastet. Bitte gleich noch einmal versuchen."
+                                 : "Gemini-Anfrage fehlgeschlagen (HTTP " + code + "). Details im Ausführungsprotokoll.");
+  }
+  var data;
+  try { data = JSON.parse(res.getContentText()); } catch (err) { data = null; }
+  var text = data && data.candidates && data.candidates[0] && data.candidates[0].content &&
+             data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+  if (!text) {
+    console.error("Gemini ohne Antwort: " + res.getContentText().slice(0, 1000));
+    throw new Error("Gemini lieferte keine Antwort. Details im Ausführungsprotokoll.");
+  }
+  // Die Antwort ist fremd beeinflussbar (Prompt-Injection im Dokument): nur erwartete Felder und Typen übernehmen.
+  var roh;
+  try { roh = JSON.parse(text); } catch (err) { throw new Error("Gemini lieferte kein gültiges JSON."); }
+  var konf = Number(roh && roh.konfidenz);
+  if (!isFinite(konf)) konf = 0;
+  return {
+    dateiname:   String((roh && roh.dateiname) || "").slice(0, 200),
+    zielordner:  String((roh && roh.zielordner) || ""),
+    konfidenz:   Math.round(Math.min(1, Math.max(0, konf)) * 100) / 100,
+    begruendung: String((roh && roh.begruendung) || "").slice(0, 300)
+  };
 }
 
 function systemPrompt_() {
@@ -456,5 +485,19 @@ function getProtokoll_() {
 }
 
 function protokoll_(sheet, alt, neu, ziel, konfidenz, grund, url) {
-  sheet.appendRow([new Date(), alt, neu, ziel, konfidenz, grund, url]);
+  // Dateinamen und Begründung stammen aus fremden Dokumenten bzw. von Gemini. Text, der mit = + - @
+  // (oder Tab/Zeilenumbruch) beginnt, würde Sheets als Formel ausführen (z. B. =IMAGE("https://…"&B2)).
+  var konf = (konfidenz === "" || konfidenz == null || !isFinite(Number(konfidenz))) ? "" : Number(konfidenz);
+  sheet.appendRow([new Date(), alsText_(alt), alsText_(neu), alsText_(ziel), konf, alsText_(grund), alsText_(url)]);
+}
+
+/** Macht aus beliebigem Text einen Zellwert, den Sheets nie als Formel liest. */
+function alsText_(s) {
+  s = String(s == null ? "" : s);
+  return /^[=+\-@\t\r\n]/.test(s) ? "'" + s : s;
+}
+
+/** Nur eigene Schlüssel des Objekts zählen („constructor“, „__proto__“ usw. nicht). */
+function hatZiel_(ziel) {
+  return typeof ziel === "string" && Object.prototype.hasOwnProperty.call(konfig_().ziele, ziel);
 }
